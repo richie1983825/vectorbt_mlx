@@ -1,7 +1,7 @@
 """参数扫描通用逻辑。
 
 提供 indicator_and_scan 函数，封装了"计算指标 → 生成信号 → 回测 → 收集结果"
-的完整扫描流程，支持 GPU 批量模式和 CPU 逐组合模式。
+的完整扫描流程。使用向量化批量回测（所有平台兼容）。
 
 执行模型：默认使用次日开盘价成交（消除前视偏差）。
 """
@@ -11,7 +11,6 @@ from itertools import product
 import numpy as np
 import pandas as pd
 
-from .gpu import gpu
 from .backtest import run_backtest, run_backtest_batch
 
 
@@ -28,13 +27,12 @@ def indicator_and_scan(
     slg_values: list[float],
     signal_fn,
     signal_batch_fn,
-    open_: pd.Series | None = None,  # 开盘价，用于 next-bar Open 成交
+    open_: pd.Series | None = None,
 ) -> pd.DataFrame:
     """网格策略通用参数扫描。
 
-    对给定的参数候选集做全排列扫描。当 CuPy 可用且 signal_batch_fn 不为 None 时：
-      - 同一 MA 窗口下，所有参数组合的指标数据相同
-      - 批量信号生成 + 批量回测（GPU）
+    对给定的参数候选集做全排列扫描。当 signal_batch_fn 不为 None 时，
+    使用向量化批量信号生成 + 批量回测。
 
     成交执行：传入 open_ 则使用 next-bar Open 成交（消除前视偏差）。
 
@@ -44,8 +42,8 @@ def indicator_and_scan(
         window_param_name:  窗口参数列名
         windows:            MA 窗口候选列表
         grid_pcts ~ slg_values: 网格策略各参数候选列表
-        signal_fn:          CPU 信号生成函数
-        signal_batch_fn:    GPU 批量信号生成函数
+        signal_fn:          CPU 信号生成函数（单个 combo）
+        signal_batch_fn:    批量信号生成函数（所有 combo 同时处理）
         open_:              可选，开盘价序列，用于 next-bar Open 执行
 
     Returns:
@@ -57,9 +55,7 @@ def indicator_and_scan(
     )
     results = []
     count = 0
-    use_gpu = gpu()["cupy_available"]
 
-    # 准备 numpy 版本的 Open 数据（GPU 路径用）
     open_arr = open_.values if open_ is not None else None
 
     for w in windows:
@@ -73,8 +69,8 @@ def indicator_and_scan(
             grid_pcts, vol_scales, trend_sens, tpg_values, slg_values
         ))
 
-        if use_gpu and signal_batch_fn is not None:
-            # ── GPU 路径：批量信号生成 + 批量回测 ──
+        if signal_batch_fn is not None:
+            # ── 批量路径：向量化信号生成 + 批量回测 ──
             bgp_a = np.array([p[0] for p in param_combos])
             vs_a = np.array([p[1] for p in param_combos])
             ts_a = np.array([p[2] for p in param_combos])

@@ -14,7 +14,7 @@ import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from utils.gpu import detect_gpu
+from utils.gpu import print_gpu_info
 from utils.backtest import run_backtest
 from utils.walkforward import run_walk_forward, print_walk_forward_summary
 from utils.indicators import compute_polyfit_switch_indicators
@@ -96,7 +96,7 @@ def _make_eval(open_):
 
 
 if __name__ == "__main__":
-    detect_gpu()
+    print_gpu_info()
     print()
 
     symbols = [

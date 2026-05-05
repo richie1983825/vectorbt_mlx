@@ -1,6 +1,6 @@
 """技术指标计算模块。
 
-计算各类策略需要的技术指标，可选 GPU 加速（通过 CuPy）。
+计算各类策略需要的技术指标，可选 MLX（Apple Silicon GPU）加速。
 主要指标：
   - 滚动波动率（Rolling Volatility）
   - 偏离趋势（Deviation Trend）—— 偏离率的短期斜率
@@ -13,34 +13,43 @@
 import numpy as np
 import pandas as pd
 
-from .gpu import gpu, xp
+from .gpu import gpu, get_mlx
 
 
 def compute_rolling_volatility(close: pd.Series, window: int = 20) -> pd.Series:
     """计算滚动波动率（收益率的标准差）。
 
-    当 CuPy 可用时，使用 GPU 卷积代替 pandas rolling 以加速计算。
+    Apple Silicon 上使用 MLX 卷积加速，否则回退到 pandas rolling。
     使用样本标准差（除以 n-1），与 pandas .std() 行为一致。
     """
     returns = close.pct_change()
-    if gpu()["cupy_available"]:
-        cp = xp()
-        ret = cp.asarray(returns.values, dtype=cp.float64)
+    info = gpu()
+
+    if info["mlx_available"]:
+        mx = get_mlx()
+        # MLX GPU 仅支持 float32，使用 float32 足够精度
+        ret = mx.array(returns.values.astype(np.float32))
         n = len(ret)
-        # 将 NaN 替换为 0，避免折叠积中出现 NaN
-        ret_clean = cp.nan_to_num(ret, nan=0.0)
+        ret_clean = mx.where(mx.isnan(ret), mx.array(0.0, dtype=mx.float32), ret)
         ret2_clean = ret_clean * ret_clean
-        ones = cp.ones(window, dtype=cp.float64)
-        # 用卷积计算滚动 sum，然后转样本标准差
-        sum_ret = cp.convolve(ret_clean, ones, mode="full")[:n]
-        sum_ret2 = cp.convolve(ret2_clean, ones, mode="full")[:n]
-        count = cp.clip(cp.arange(1, n + 1, dtype=cp.float64), 2.0, float(window))
+        ones = mx.ones((window,), dtype=mx.float32)
+        sum_ret = mx.convolve(ret_clean, ones, mode="full")[:n]
+        sum_ret2 = mx.convolve(ret2_clean, ones, mode="full")[:n]
+        count = mx.clip(mx.arange(1, n + 1, dtype=mx.float32),
+                        mx.array(2.0, dtype=mx.float32),
+                        mx.array(float(window), dtype=mx.float32))
         mean_ret = sum_ret / count
-        pop_var = cp.maximum(sum_ret2 / count - mean_ret * mean_ret, 0.0)
-        sample_var = pop_var * count / (count - 1.0)  # 总体方差 → 样本方差
-        result_arr = cp.sqrt(sample_var)
-        result_arr[:window] = cp.nan  # 前 window 个值无效
-        return pd.Series(cp.asnumpy(result_arr), index=returns.index)
+        pop_var = mx.maximum(sum_ret2 / count - mean_ret * mean_ret,
+                             mx.array(0.0, dtype=mx.float32))
+        sample_var = pop_var * count / (count - mx.array(1.0, dtype=mx.float32))
+        result_arr = mx.sqrt(sample_var)
+        # 前 window 个值设为 NaN
+        result_arr = mx.where(
+            mx.arange(n, dtype=mx.float32) < mx.array(float(window), dtype=mx.float32),
+            mx.array(float('nan'), dtype=mx.float32), result_arr)
+        mx.eval(result_arr)
+        return pd.Series(np.array(result_arr).astype(np.float64), index=returns.index)
+
     return returns.rolling(window).std()
 
 

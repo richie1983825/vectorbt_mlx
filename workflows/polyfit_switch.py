@@ -18,7 +18,7 @@ import numpy as np
 # 确保项目根目录在 path 中
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from utils.gpu import detect_gpu, print_gpu_info
+from utils.gpu import print_gpu_info
 from utils.data import load_data
 from utils.backtest import run_backtest
 from utils.walkforward import run_walk_forward, print_walk_forward_summary
@@ -94,7 +94,7 @@ def _make_eval_fn(open_):
 
 
 if __name__ == "__main__":
-    detect_gpu()
+    print_gpu_info()
     print()
 
     print("Loading data…")

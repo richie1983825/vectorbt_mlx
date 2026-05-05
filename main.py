@@ -8,7 +8,7 @@ VectorBT Walk-Forward — Polyfit-Switch v3 vs Polyfit-Grid 对比。
 import os, warnings, numpy as np, pandas as pd
 warnings.filterwarnings("ignore")
 
-from utils.gpu import detect_gpu, print_gpu_info
+from utils.gpu import gpu, print_gpu_info
 from utils.data import load_data
 from utils.indicators import compute_polyfit_switch_indicators, compute_polyfit_base_only, add_trend_vol_indicators
 from utils.backtest import run_backtest
@@ -122,11 +122,10 @@ def _make_switch_eval(open_raw):
 
 if __name__ == "__main__":
     os.makedirs(REPORTS_DIR, exist_ok=True)
-    gpu_info = detect_gpu()
-    print_gpu_info(gpu_info)
+    print_gpu_info()
 
     print("Loading data…")
-    data_hfq = load_data("data/1d/512890.SH_hfq.parquet")
+    data_hfq = load_data("data/512890.SH_hfq.parquet")
     close_hfq = data_hfq["Close"]
     open_raw = data_hfq["Open"]  # 用 hfq Open 确保与 hfq Close 同一价格尺度
     print(f"  {len(data_hfq)} bars  {data_hfq.index[0].date()} → {data_hfq.index[-1].date()}")
